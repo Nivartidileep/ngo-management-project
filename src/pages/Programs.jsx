@@ -8,7 +8,7 @@ export default function Programs() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.get("/programs")
+    api.get("/events")
       .then((response) => setPrograms(response.data))
       .catch(() => setError("Could not connect to the demo API. Start the backend with npm run server."))
       .finally(() => setLoading(false));
