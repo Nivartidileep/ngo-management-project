@@ -1,42 +1,14 @@
 # HopeBridge NGO Management System
 
-A beginner-friendly React + Vite NGO frontend with Redux Toolkit, React Router,
-Axios and a JSON Server demo backend.
+A responsive React + Vite + Redux Toolkit + React Router application for managing NGO community programs, volunteer events, donations, and admin workflows.
 
-## Requirements
-- Node.js 18 or newer
-- npm
+## Tech Stack
+- **Frontend:** React 18, Vite, React Router v6, Redux Toolkit, React Redux, Axios
+- **Styling:** Custom CSS with DM Sans & Playfair Display typography and forest-green (`#17633f`) theme
+- **Backend / Data:** Render API (`https://ngobackend-vy95.onrender.com`) or local `json-server` (`db.json`)
 
-## Install
-```bash
-npm install
-```
+## Local Setup
 
-## Run the backend
-Open a terminal in this project folder:
-```bash
-npm run server
-```
-The demo API runs at http://localhost:5000.
-
-## Run the frontend
-Open a second terminal in this project folder:
-```bash
-npm run dev
-```
-Open http://localhost:5173.
-
-## Demo login
-- Email: admin@hopebridge.org
-- Password: admin123
-
-The demo login is stored locally in the browser. It is for learning/demo use only,
-not production authentication. The API can be used without logging in for browsing
-programs and events.
-
-## Build for deployment
-```bash
-npm run build
-```
-Deploy the `dist` folder to Vercel. For a real deployment, connect a hosted API and
-set `VITE_API_URL` to its base URL.
+1. Install dependencies:
+   ```bash
+   npm install
