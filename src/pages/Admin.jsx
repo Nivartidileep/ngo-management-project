@@ -1,32 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import api from "../services/api.js";
-
-const INITIAL_PROGRAMS = [
-  {
-    id: "1",
-    title: "Rural Digital Learning Hubs",
-    category: "Education",
-    location: "Visakhapatnam",
-    raised: 185000,
-    goal: 300000,
-    image:
-      "https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=80",
-    description:
-      "Setting up solar-powered computer labs and digital literacy classes for school students.",
-  },
-  {
-    id: "2",
-    title: "Mobile Primary Health Clinics",
-    category: "Healthcare",
-    location: "Srikakulam",
-    raised: 240000,
-    goal: 350000,
-    image:
-      "https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&w=900&q=80",
-    description:
-      "Delivering routine checkups, maternal care, and essential medicines to rural villages.",
-  },
-];
+import { FALLBACK_PROGRAMS } from "../services/fallbackData.js";
 
 const EMPTY_FORM = {
   title: "",
@@ -57,9 +31,9 @@ export default function Admin() {
     setNotice(null);
     try {
       const res = await api.get("/programs");
-      setPrograms(Array.isArray(res.data) ? res.data : INITIAL_PROGRAMS);
+      setPrograms(Array.isArray(res.data) ? res.data : FALLBACK_PROGRAMS);
     } catch (err) {
-      setPrograms(INITIAL_PROGRAMS);
+      setPrograms(FALLBACK_PROGRAMS);
       setNotice({
         type: "error",
         text: `${err?.friendlyMessage || "Backend returned 404."} Showing starter programs locally so you can still test.`,
@@ -272,6 +246,7 @@ export default function Admin() {
             />
           </label>
         </div>
+
         <label style={{ marginBottom: "16px" }}>
           Description
           <textarea
@@ -279,3 +254,96 @@ export default function Admin() {
             value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })}
           />
+        </label>
+
+        <div className="form-actions">
+          <button type="submit" className="button" disabled={saving}>
+            {saving ? "Saving..." : editingId ? "Update Program" : "Create Program"}
+          </button>
+          {editingId && (
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => {
+                setEditingId(null);
+                setForm(EMPTY_FORM);
+              }}
+            >
+              Cancel Edit
+            </button>
+          )}
+          <button
+            type="button"
+            className="button button-outline"
+            onClick={loadPrograms}
+          >
+            Refresh From API
+          </button>
+        </div>
+      </form>
+
+      <div className="admin-toolbar" style={{ marginBottom: "16px" }}>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search programs..."
+        />
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+        >
+          <option value="All">All Categories</option>
+          <option value="Education">Education</option>
+          <option value="Healthcare">Healthcare</option>
+          <option value="Environment">Environment</option>
+          <option value="Community">Community</option>
+        </select>
+        <div />
+      </div>
+
+      {loading ? (
+        <p>Loading programs...</p>
+      ) : (
+        <div className="admin-list">
+          {visiblePrograms.map((prog) => (
+            <article key={prog.id} className="admin-row">
+              <div>
+                <span className="eyebrow">
+                  {prog.category} · {prog.location}
+                </span>
+                <strong>{prog.title}</strong>
+                <span>
+                  {formatINR(prog.raised)} / {formatINR(prog.goal)}
+                </span>
+              </div>
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button-small button-outline"
+                  onClick={() => handleBoost(prog, 5000)}
+                >
+                  +₹5,000
+                </button>
+                <button
+                  type="button"
+                  className="button button-small button-outline"
+                  onClick={() => handleEdit(prog)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="button button-small button-danger"
+                  onClick={() => handleDelete(prog.id)}
+                >
+                  Delete
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
