@@ -1,21 +1,51 @@
 import { createSlice } from "@reduxjs/toolkit";
 
+const STORAGE_KEY = "ngo_saved_programs_v1";
+
+function loadSaved() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveToStorage(items) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  } catch {}
+}
+
 const savedProgramsSlice = createSlice({
   name: "savedPrograms",
-  initialState: [],
+  initialState: loadSaved(),
   reducers: {
-    addSavedProgram: (state, action) => {
-      const program = action.payload;
-      if (!program || program.id == null) return;
-      const alreadySaved = state.some((item) => String(item.id) === String(program.id));
-      if (!alreadySaved) state.push(program);
+    toggleSavedProgram(state, action) {
+      const prog = action.payload;
+      if (!prog?.id) return;
+      const idx = state.findIndex((item) => String(item.id) === String(prog.id));
+      if (idx !== -1) {
+        state.splice(idx, 1);
+      } else {
+        state.unshift(prog);
+      }
+      saveToStorage(state);
     },
-    removeSavedProgram: (state, action) =>
-      state.filter((item) => String(item.id) !== String(action.payload)),
-    clearSavedPrograms: () => []
-  }
+    removeSavedProgram(state, action) {
+      const next = state.filter((item) => String(item.id) !== String(action.payload));
+      saveToStorage(next);
+      return next;
+    },
+    clearSavedPrograms() {
+      saveToStorage([]);
+      return [];
+    },
+  },
 });
 
-export const { addSavedProgram, removeSavedProgram, clearSavedPrograms } =
+export const { toggleSavedProgram, removeSavedProgram, clearSavedPrograms } =
   savedProgramsSlice.actions;
+
 export default savedProgramsSlice.reducer;
