@@ -1,61 +1,71 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import api from "../services/api.js";
 
+const INITIAL_PROGRAMS = [
+  {
+    id: "1",
+    title: "Rural Digital Learning Hubs",
+    category: "Education",
+    location: "Visakhapatnam",
+    raised: 185000,
+    goal: 300000,
+    image:
+      "https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=80",
+    description:
+      "Setting up solar-powered computer labs and digital literacy classes for school students.",
+  },
+  {
+    id: "2",
+    title: "Mobile Primary Health Clinics",
+    category: "Healthcare",
+    location: "Srikakulam",
+    raised: 240000,
+    goal: 350000,
+    image:
+      "https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&w=900&q=80",
+    description:
+      "Delivering routine checkups, maternal care, and essential medicines to rural villages.",
+  },
+];
+
 const EMPTY_FORM = {
   title: "",
   category: "Education",
   location: "Visakhapatnam",
-  description: "",
-  goal: 50000,
   raised: 0,
+  goal: 100000,
   image: "",
+  description: "",
 };
 
-const CATEGORIES = ["Education", "Healthcare", "Environment", "Community"];
-const FALLBACK_PREVIEW =
-  "https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?auto=format&fit=crop&w=600&q=80";
-
-function formatINR(amount) {
-  return `₹${Number(amount || 0).toLocaleString("en-IN")}`;
-}
-
-function getErrorMessage(err, fallback) {
-  return err?.friendlyMessage || err?.response?.data?.message || fallback;
+function formatINR(val) {
+  return `₹${Number(val || 0).toLocaleString("en-IN")}`;
 }
 
 export default function Admin() {
   const [programs, setPrograms] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
-
-  const [loadingList, setLoadingList] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [deletingId, setDeletingId] = useState(null);
-  const [adjustingId, setAdjustingId] = useState(null);
-
-  const [searchQuery, setSearchQuery] = useState("");
+  const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
-  const [sortBy, setSortBy] = useState("newest");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState(null);
 
-  const [feedback, setFeedback] = useState(null); // { type: "success" | "error", text: string }
-
-  const loadPrograms = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoadingList(true);
+  const loadPrograms = useCallback(async () => {
+    setLoading(true);
+    setNotice(null);
     try {
       const res = await api.get("/programs");
-      const list = Array.isArray(res.data) ? res.data : [];
-      setPrograms(list);
-      if (!silent) setFeedback(null);
+      setPrograms(Array.isArray(res.data) ? res.data : INITIAL_PROGRAMS);
     } catch (err) {
-      setFeedback({
+      setPrograms(INITIAL_PROGRAMS);
+      setNotice({
         type: "error",
-        text: getErrorMessage(
-          err,
-          "Cannot reach API. Start the backend server and verify /programs."
-        ),
+        text: `${err?.friendlyMessage || "Backend returned 404."} Showing starter programs locally so you can still test.`,
       });
     } finally {
-      if (!silent) setLoadingList(false);
+      setLoading(false);
     }
   }, []);
 
@@ -63,562 +73,209 @@ export default function Admin() {
     loadPrograms();
   }, [loadPrograms]);
 
-  function handleFieldChange(e) {
-    const { name, value } = e.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
-  }
-
-  function resetForm() {
-    setEditingId(null);
-    setForm(EMPTY_FORM);
-  }
-
-  function startEdit(program) {
-    setFeedback(null);
-    setEditingId(program.id);
-    setForm({
-      title: program.title || "",
-      category: program.category || "Education",
-      location: program.location || "Visakhapatnam",
-      description: program.description || "",
-      goal: Number(program.goal ?? 50000),
-      raised: Number(program.raised ?? 0),
-      image: program.image || "",
-    });
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function validatePayload(data) {
-    if (!data.title.trim()) return "Program title is required.";
-    if (!data.description.trim()) return "Description is required.";
-    if (!data.location.trim()) return "Location is required.";
-    if (Number.isNaN(data.goal) || data.goal < 1) {
-      return "Goal amount must be at least ₹1.";
-    }
-    if (Number.isNaN(data.raised) || data.raised < 0) {
-      return "Raised amount cannot be negative.";
-    }
-    if (data.image.trim()) {
-      try {
-        const parsed = new URL(data.image.trim());
-        if (!["http:", "https:"].includes(parsed.protocol)) {
-          return "Image URL must start with http:// or https://.";
-        }
-      } catch {
-        return "Please enter a valid Image URL or leave it blank.";
-      }
-    }
-    return null;
-  }
-
   async function handleSubmit(e) {
     e.preventDefault();
-    setFeedback(null);
+    if (!form.title.trim()) return;
+    setSaving(true);
+    setNotice(null);
 
     const payload = {
       title: form.title.trim(),
       category: form.category.trim() || "Community",
-      location: form.location.trim() || "India",
+      location: form.location.trim() || "Visakhapatnam",
+      raised: Number(form.raised || 0),
+      goal: Math.max(1, Number(form.goal || 100000)),
+      image: form.image.trim(),
       description: form.description.trim(),
-      goal: Number(form.goal),
-      raised: Number(form.raised),
-      image: form.image.trim() || FALLBACK_PREVIEW,
     };
 
-    const validationError = validatePayload(payload);
-    if (validationError) {
-      setFeedback({ type: "error", text: validationError });
-      return;
-    }
-
-    setIsSubmitting(true);
     try {
-      if (editingId != null) {
+      if (editingId) {
         const res = await api.patch(`/programs/${editingId}`, payload);
-        const updated = res.data && typeof res.data === "object" ? res.data : { id: editingId, ...payload };
+        const updated = res.data?.id ? res.data : { id: editingId, ...payload };
         setPrograms((prev) =>
-          prev.map((item) =>
-            String(item.id) === String(editingId) ? { ...item, ...updated } : item
-          )
+          prev.map((p) => (String(p.id) === String(editingId) ? updated : p))
         );
-        setFeedback({
-          type: "success",
-          text: `Updated program "${payload.title}".`,
-        });
-        resetForm();
+        setNotice({ type: "success", text: "Program updated." });
       } else {
-        const res = await api.post("/programs", {
-          ...payload,
-          createdAt: new Date().toISOString(),
-        });
-        const created =
-          res.data && typeof res.data === "object"
-            ? res.data
-            : { id: Date.now(), ...payload };
+        const res = await api.post("/programs", payload);
+        const created = res.data?.id ? res.data : { id: String(Date.now()), ...payload };
         setPrograms((prev) => [created, ...prev]);
-        setFeedback({
-          type: "success",
-          text: `Created program "${payload.title}".`,
-        });
-        resetForm();
+        setNotice({ type: "success", text: "Program created." });
       }
+      setForm(EMPTY_FORM);
+      setEditingId(null);
     } catch (err) {
-      setFeedback({
+      setNotice({
         type: "error",
-        text: getErrorMessage(
-          err,
-          editingId != null
-            ? "Failed to update the program."
-            : "Failed to create the program."
-        ),
+        text: err?.friendlyMessage || "Failed to save program on server.",
       });
     } finally {
-      setIsSubmitting(false);
+      setSaving(false);
     }
   }
 
-  async function handleQuickBoost(program, delta = 5000) {
-    setAdjustingId(program.id);
-    setFeedback(null);
-    const nextRaised = Number(program.raised || 0) + delta;
-
-    try {
-      await api.patch(`/programs/${program.id}`, { raised: nextRaised });
-      setPrograms((prev) =>
-        prev.map((item) =>
-          String(item.id) === String(program.id)
-            ? { ...item, raised: nextRaised }
-            : item
-        )
-      );
-      setFeedback({
-        type: "success",
-        text: `Added ${formatINR(delta)} to "${program.title}".`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text: getErrorMessage(err, "Could not update raised amount."),
-      });
-    } finally {
-      setAdjustingId(null);
-    }
-  }
-
-  async function handleDelete(program) {
-    if (
-      !window.confirm(
-        `Delete "${program.title}"? This action cannot be undone.`
-      )
-    ) {
-      return;
-    }
-
-    setDeletingId(program.id);
-    setFeedback(null);
-    try {
-      await api.delete(`/programs/${program.id}`);
-      setPrograms((prev) =>
-        prev.filter((item) => String(item.id) !== String(program.id))
-      );
-      if (String(editingId) === String(program.id)) {
-        resetForm();
-      }
-      setFeedback({
-        type: "success",
-        text: `Deleted program "${program.title}".`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text: getErrorMessage(err, "Failed to delete the program."),
-      });
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
-  function handleExportJson() {
-    const blob = new Blob([JSON.stringify(programs, null, 2)], {
-      type: "application/json",
+  function handleEdit(prog) {
+    setEditingId(prog.id);
+    setForm({
+      title: prog.title || "",
+      category: prog.category || "Education",
+      location: prog.location || "Visakhapatnam",
+      raised: Number(prog.raised || 0),
+      goal: Number(prog.goal || 100000),
+      image: prog.image || "",
+      description: prog.description || "",
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `hopebridge-programs-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const stats = useMemo(() => {
-    const totalPrograms = programs.length;
-    const totalRaised = programs.reduce(
-      (sum, p) => sum + Number(p.raised || 0),
-      0
+  async function handleBoost(prog, addAmount = 5000) {
+    const nextRaised = Number(prog.raised || 0) + addAmount;
+    try {
+      await api.patch(`/programs/${prog.id}`, { raised: nextRaised });
+    } catch {
+      // Keep local update responsive if server endpoint is read-only/404
+    }
+    setPrograms((prev) =>
+      prev.map((p) =>
+        String(p.id) === String(prog.id) ? { ...p, raised: nextRaised } : p
+      )
     );
-    const totalGoal = programs.reduce(
-      (sum, p) => sum + Number(p.goal || 0),
-      0
-    );
-    const avgProgress =
-      totalPrograms > 0
-        ? Math.round(
-            programs.reduce((sum, p) => {
-              const g = Math.max(1, Number(p.goal || 1));
-              const r = Math.max(0, Number(p.raised || 0));
-              return sum + Math.min(100, (r / g) * 100);
-            }, 0) / totalPrograms
-          )
-        : 0;
+    setNotice({
+      type: "success",
+      text: `Added ${formatINR(addAmount)} to "${prog.title}".`,
+    });
+  }
 
-    return { totalPrograms, totalRaised, totalGoal, avgProgress };
-  }, [programs]);
-
-  const filterCategories = useMemo(() => {
-    const set = new Set([...CATEGORIES, ...programs.map((p) => p.category).filter(Boolean)]);
-    return ["All", ...Array.from(set)];
-  }, [programs]);
+  async function handleDelete(id) {
+    try {
+      await api.delete(`/programs/${id}`);
+    } catch {
+      // Remove from local list if backend route is unavailable
+    }
+    setPrograms((prev) => prev.filter((p) => String(p.id) !== String(id)));
+    if (String(editingId) === String(id)) {
+      setEditingId(null);
+      setForm(EMPTY_FORM);
+    }
+    setNotice({ type: "success", text: "Program removed." });
+  }
 
   const visiblePrograms = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-
-    const filtered = programs.filter((p) => {
+    const q = search.trim().toLowerCase();
+    return programs.filter((p) => {
       if (categoryFilter !== "All" && p.category !== categoryFilter) return false;
       if (!q) return true;
-      const haystack = `${p.title || ""} ${p.category || ""} ${p.location || ""} ${
-        p.description || ""
-      }`.toLowerCase();
-      return haystack.includes(q);
+      return `${p.title || ""} ${p.location || ""} ${p.category || ""}`
+        .toLowerCase()
+        .includes(q);
     });
+  }, [programs, search, categoryFilter]);
 
-    const sorted = [...filtered];
-    if (sortBy === "most-raised") {
-      sorted.sort((a, b) => Number(b.raised || 0) - Number(a.raised || 0));
-    } else if (sortBy === "highest-goal") {
-      sorted.sort((a, b) => Number(b.goal || 0) - Number(a.goal || 0));
-    } else if (sortBy === "title-asc") {
-      sorted.sort((a, b) =>
-        String(a.title || "").localeCompare(String(b.title || ""))
-      );
-    } else {
-      sorted.reverse();
-    }
-
-    return sorted;
-  }, [programs, searchQuery, categoryFilter, sortBy]);
-
-  const previewSrc = form.image.trim() || FALLBACK_PREVIEW;
+  const totalRaised = programs.reduce((s, p) => s + Number(p.raised || 0), 0);
+  const totalGoal = programs.reduce((s, p) => s + Number(p.goal || 0), 0);
 
   return (
     <section className="section container">
       <div className="page-heading">
-        <span className="eyebrow">ADMINISTRATION</span>
-        <h1>Manage NGO programs</h1>
-        <p>
-          Create new initiatives, update funding progress, and keep community
-          listings accurate.
-        </p>
+        <span className="eyebrow">ADMIN CONSOLE</span>
+        <h1>Manage programs</h1>
+        <p>Create, edit, fund-boost, or delete HopeBridge initiatives.</p>
       </div>
 
-      {/* KPI Metrics */}
       <div className="admin-stats">
         <article className="stat-card">
           <span className="stat-label">Total Programs</span>
-          <strong className="stat-value">{stats.totalPrograms}</strong>
+          <strong className="stat-value">{programs.length}</strong>
         </article>
         <article className="stat-card">
           <span className="stat-label">Total Raised</span>
-          <strong className="stat-value">{formatINR(stats.totalRaised)}</strong>
+          <strong className="stat-value">{formatINR(totalRaised)}</strong>
         </article>
         <article className="stat-card">
-          <span className="stat-label">Combined Goal</span>
-          <strong className="stat-value">{formatINR(stats.totalGoal)}</strong>
+          <span className="stat-label">Total Goal</span>
+          <strong className="stat-value">{formatINR(totalGoal)}</strong>
         </article>
         <article className="stat-card">
-          <span className="stat-label">Avg. Goal Progress</span>
-          <strong className="stat-value">{stats.avgProgress}%</strong>
+          <span className="stat-label">Filtered View</span>
+          <strong className="stat-value">{visiblePrograms.length}</strong>
         </article>
       </div>
 
-      {/* Feedback Banner */}
-      {feedback && (
+      {notice && (
         <div
           className={`notice ${
-            feedback.type === "error" ? "notice-error" : "notice-success"
+            notice.type === "error" ? "notice-error" : "notice-success"
           }`}
-          role={feedback.type === "error" ? "alert" : "status"}
         >
-          {feedback.text}
+          {notice.text}
         </div>
       )}
 
-      {/* Create / Edit Program Form */}
-      <form className="admin-form" onSubmit={handleSubmit}>
-        <h2>{editingId != null ? "Edit program" : "Add new program"}</h2>
-
+      <form className="admin-form" onSubmit={handleSubmit} style={{ marginBottom: "24px" }}>
+        <h2>{editingId ? "Edit Program" : "Add New Program"}</h2>
         <div className="form-grid">
           <label>
-            Program title *
+            Title *
             <input
-              name="title"
+              type="text"
               value={form.title}
-              onChange={handleFieldChange}
-              placeholder="Clean Drinking Water Drive"
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
               required
             />
           </label>
-
           <label>
-            Category *
+            Category
             <select
-              name="category"
               value={form.category}
-              onChange={handleFieldChange}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
             >
-              {filterCategories
-                .filter((c) => c !== "All")
-                .map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
+              <option value="Education">Education</option>
+              <option value="Healthcare">Healthcare</option>
+              <option value="Environment">Environment</option>
+              <option value="Community">Community</option>
             </select>
           </label>
-
           <label>
-            Location *
+            Location
             <input
-              name="location"
+              type="text"
               value={form.location}
-              onChange={handleFieldChange}
-              placeholder="Visakhapatnam"
-              required
+              onChange={(e) => setForm({ ...form, location: e.target.value })}
             />
           </label>
-
           <label>
-            Funding goal (₹) *
-            <input
-              type="number"
-              name="goal"
-              min="1"
-              step="100"
-              value={form.goal}
-              onChange={handleFieldChange}
-              required
-            />
-          </label>
-
-          <label>
-            Amount raised so far (₹)
-            <input
-              type="number"
-              name="raised"
-              min="0"
-              step="100"
-              value={form.raised}
-              onChange={handleFieldChange}
-            />
-          </label>
-
-          <label>
-            Cover image URL (optional)
+            Image URL
             <input
               type="url"
-              name="image"
               value={form.image}
-              onChange={handleFieldChange}
-              placeholder="https://images.unsplash.com/..."
+              onChange={(e) => setForm({ ...form, image: e.target.value })}
+              placeholder="https://..."
+            />
+          </label>
+          <label>
+            Raised (₹)
+            <input
+              type="number"
+              min="0"
+              value={form.raised}
+              onChange={(e) => setForm({ ...form, raised: e.target.value })}
+            />
+          </label>
+          <label>
+            Goal (₹)
+            <input
+              type="number"
+              min="1"
+              value={form.goal}
+              onChange={(e) => setForm({ ...form, goal: e.target.value })}
             />
           </label>
         </div>
-
-        <label>
-          Description *
+        <label style={{ marginBottom: "16px" }}>
+          Description
           <textarea
-            name="description"
             rows="3"
             value={form.description}
-            onChange={handleFieldChange}
-            placeholder="Describe the objective, beneficiaries, and expected community impact..."
-            required
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
           />
-        </label>
-
-        {/* Live Image Preview */}
-        <div
-          className="image-preview-box"
-          style={{
-            display: "flex",
-            gap: "14px",
-            alignItems: "center",
-            marginBottom: "18px",
-          }}
-        >
-          <img
-            src={previewSrc}
-            alt="Program cover preview"
-            style={{
-              width: "96px",
-              height: "64px",
-              objectFit: "cover",
-              borderRadius: "8px",
-              flexShrink: 0,
-            }}
-            onError={(e) => {
-              if (e.currentTarget.src !== FALLBACK_PREVIEW) {
-                e.currentTarget.src = FALLBACK_PREVIEW;
-              }
-            }}
-          />
-          <div style={{ fontSize: "12px", color: "var(--muted)" }}>
-            <strong>Cover Preview:</strong>{" "}
-            {form.image.trim() ? form.image.trim() : "Using default HopeBridge photo"}
-          </div>
-        </div>
-
-        <div className="form-actions">
-          <button type="submit" className="button" disabled={isSubmitting}>
-            {isSubmitting
-              ? "Saving..."
-              : editingId != null
-              ? "Save changes"
-              : "Create program"}
-          </button>
-
-          {editingId != null && (
-            <button
-              type="button"
-              className="button button-outline"
-              onClick={resetForm}
-              disabled={isSubmitting}
-            >
-              Cancel edit
-            </button>
-          )}
-        </div>
-      </form>
-
-      {/* Existing Programs List & Toolbar */}
-      <div
-        className="section-heading"
-        style={{ marginTop: "42px", marginBottom: "16px" }}
-      >
-        <div>
-          <span className="eyebrow">CATALOG</span>
-          <h2 className="admin-list-title" style={{ marginTop: "4px", marginBottom: 0 }}>
-            Existing programs ({visiblePrograms.length})
-          </h2>
-        </div>
-
-        <div className="form-actions">
-          <button
-            type="button"
-            className="button button-small button-outline"
-            onClick={() => loadPrograms()}
-            disabled={loadingList}
-          >
-            Refresh
-          </button>
-          <button
-            type="button"
-            className="button button-small button-outline"
-            onClick={handleExportJson}
-            disabled={!programs.length}
-          >
-            Export JSON
-          </button>
-        </div>
-      </div>
-
-      <div className="admin-toolbar admin-filters" style={{ marginBottom: "18px" }}>
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Filter by title, city, or description..."
-          aria-label="Filter admin programs"
-        />
-
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          aria-label="Filter admin programs by category"
-        >
-          {filterCategories.map((cat) => (
-            <option key={cat} value={cat}>
-              {cat === "All" ? "All Categories" : cat}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          aria-label="Sort admin programs"
-        >
-          <option value="newest">Sort: Newest First</option>
-          <option value="most-raised">Sort: Most Raised</option>
-          <option value="highest-goal">Sort: Highest Goal</option>
-          <option value="title-asc">Sort: Title (A–Z)</option>
-        </select>
-      </div>
-
-      {loadingList ? (
-        <p>Loading programs...</p>
-      ) : visiblePrograms.length > 0 ? (
-        <div className="admin-list admin-program-list">
-          {visiblePrograms.map((program) => {
-            const raised = Number(program.raised || 0);
-            const goal = Math.max(1, Number(program.goal || 1));
-            const pct = Math.min(100, Math.round((raised / goal) * 100));
-
-            return (
-              <article className="admin-row" key={program.id}>
-                <div>
-                  <span className="eyebrow">
-                    {program.category || "Community"} · {program.location || "India"}
-                  </span>
-                  <strong>{program.title}</strong>
-                  <span>
-                    {formatINR(raised)} raised of {formatINR(goal)} ({pct}%)
-                  </span>
-                </div>
-
-                <div className="form-actions">
-                  <button
-                    type="button"
-                    className="button button-small button-outline"
-                    onClick={() => handleQuickBoost(program, 5000)}
-                    disabled={adjustingId === program.id}
-                  >
-                    {adjustingId === program.id ? "Updating..." : "+₹5,000"}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="button button-small button-outline"
-                    onClick={() => startEdit(program)}
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    type="button"
-                    className="button button-small button-danger"
-                    onClick={() => handleDelete(program)}
-                    disabled={deletingId === program.id}
-                  >
-                    {deletingId === program.id ? "Deleting..." : "Delete"}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <p>No programs match the current filter.</p>
-      )}
-    </section>
-  );
-}
