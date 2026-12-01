@@ -1,0 +1,2 @@
+Save your hero photo (the hands image) in this folder as: hero.jpg
+It will automatically appear behind the Home page headline.

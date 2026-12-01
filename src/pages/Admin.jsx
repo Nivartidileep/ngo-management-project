@@ -1,349 +1,157 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import api from "../services/api.js";
-import { FALLBACK_PROGRAMS } from "../services/fallbackData.js";
+import { useState } from 'react'
+import { SEED } from '../data.js'
+import { useLocal, money } from '../store.js'
 
-const EMPTY_FORM = {
-  title: "",
-  category: "Education",
-  location: "Visakhapatnam",
-  raised: 0,
-  goal: 100000,
-  image: "",
-  description: "",
-};
-
-function formatINR(val) {
-  return `₹${Number(val || 0).toLocaleString("en-IN")}`;
+// One schema per section: fields drive the table columns and the form
+const SCHEMAS = {
+  donors: { label: 'Donors', fields: [
+    { k: 'name', l: 'Name' }, { k: 'phone', l: 'Phone', type: 'tel' },
+    { k: 'email', l: 'Email', type: 'email' }, { k: 'city', l: 'City' } ] },
+  volunteers: { label: 'Volunteers', fields: [
+    { k: 'name', l: 'Name' }, { k: 'phone', l: 'Phone', type: 'tel' },
+    { k: 'skill', l: 'Skill' },
+    { k: 'status', l: 'Status', options: ['Active', 'Inactive'] } ] },
+  events: { label: 'Events', fields: [
+    { k: 'title', l: 'Event' }, { k: 'date', l: 'Date', type: 'date' },
+    { k: 'location', l: 'Location' },
+    { k: 'status', l: 'Status', options: ['Upcoming', 'Completed'] } ] },
+  donations: { label: 'Donations', fields: [
+    { k: 'donorId', l: 'Donor', type: 'donor' },
+    { k: 'amount', l: 'Amount (₹)', type: 'money' },
+    { k: 'date', l: 'Date', type: 'date' },
+    { k: 'purpose', l: 'Purpose' },
+    { k: 'mode', l: 'Mode', options: ['UPI', 'Cash', 'Bank transfer', 'Cheque'] } ] },
 }
 
-export default function Admin() {
-  const [programs, setPrograms] = useState([]);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [editingId, setEditingId] = useState(null);
-  const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("All");
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState(null);
+function Dashboard({ data }) {
+  const total = data.donations.reduce((s, d) => s + Number(d.amount), 0)
+  const upcoming = data.events.filter(e => e.status === 'Upcoming')
+  const stats = [
+    ['Total raised', money(total)], ['Donors', data.donors.length],
+    ['Active volunteers', data.volunteers.filter(v => v.status === 'Active').length],
+    ['Upcoming events', upcoming.length] ]
+  const donorName = id => data.donors.find(d => d.id === id)?.name ?? '—'
+  const recent = [...data.donations].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)
+  return (
+    <>
+      <div className="stats">
+        {stats.map(([l, v]) => <div className="panel stat" key={l}><span>{l}</span><strong>{v}</strong></div>)}
+      </div>
+      <div className="two">
+        <div className="panel"><h3>Recent donations</h3>
+          {recent.length === 0 ? <p className="muted">No donations yet. Add one in Donations.</p> :
+            <ul>{recent.map(d => <li key={d.id}><span>{donorName(d.donorId)} · {d.purpose}</span><b>{money(d.amount)}</b></li>)}</ul>}
+        </div>
+        <div className="panel"><h3>Upcoming events</h3>
+          {upcoming.length === 0 ? <p className="muted">No upcoming events. Add one in Events.</p> :
+            <ul>{upcoming.map(e => <li key={e.id}><span>{e.title} · {e.location}</span><b>{e.date}</b></li>)}</ul>}
+        </div>
+      </div>
+    </>
+  )
+}
 
-  const loadPrograms = useCallback(async () => {
-    setLoading(true);
-    setNotice(null);
-    try {
-      const res = await api.get("/programs");
-      setPrograms(Array.isArray(res.data) ? res.data : FALLBACK_PROGRAMS);
-    } catch (err) {
-      setPrograms(FALLBACK_PROGRAMS);
-      setNotice({
-        type: "error",
-        text: `${err?.friendlyMessage || "Backend returned 404."} Showing starter programs locally so you can still test.`,
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadPrograms();
-  }, [loadPrograms]);
-
-  async function handleSubmit(e) {
-    e.preventDefault();
-    if (!form.title.trim()) return;
-    setSaving(true);
-    setNotice(null);
-
-    const payload = {
-      title: form.title.trim(),
-      category: form.category.trim() || "Community",
-      location: form.location.trim() || "Visakhapatnam",
-      raised: Number(form.raised || 0),
-      goal: Math.max(1, Number(form.goal || 100000)),
-      image: form.image.trim(),
-      description: form.description.trim(),
-    };
-
-    try {
-      if (editingId) {
-        const res = await api.patch(`/programs/${editingId}`, payload);
-        const updated = res.data?.id ? res.data : { id: editingId, ...payload };
-        setPrograms((prev) =>
-          prev.map((p) => (String(p.id) === String(editingId) ? updated : p))
-        );
-        setNotice({ type: "success", text: "Program updated." });
-      } else {
-        const res = await api.post("/programs", payload);
-        const created = res.data?.id ? res.data : { id: String(Date.now()), ...payload };
-        setPrograms((prev) => [created, ...prev]);
-        setNotice({ type: "success", text: "Program created." });
-      }
-      setForm(EMPTY_FORM);
-      setEditingId(null);
-    } catch (err) {
-      setNotice({
-        type: "error",
-        text: err?.friendlyMessage || "Failed to save program on server.",
-      });
-    } finally {
-      setSaving(false);
-    }
+function Manager({ schema, rows, setRows, donors }) {
+  const [q, setQ] = useState('')
+  const [form, setForm] = useState(null)
+  const show = (f, r) =>
+    f.type === 'donor' ? (donors.find(d => d.id === Number(r[f.k]))?.name ?? '—')
+    : f.type === 'money' ? money(r[f.k]) : r[f.k]
+  const shown = rows.filter(r =>
+    schema.fields.map(f => show(f, r)).join(' ').toLowerCase().includes(q.toLowerCase()))
+  const blank = () => Object.fromEntries(schema.fields.map(f =>
+    [f.k, f.options ? f.options[0] : f.type === 'donor' ? (donors[0]?.id ?? '') : '']))
+  const save = e => {
+    e.preventDefault()
+    const row = { ...form }
+    if (row.donorId !== undefined) row.donorId = Number(row.donorId)
+    setRows(form.id ? rows.map(r => r.id === form.id ? row : r) : [...rows, { ...row, id: Date.now() }])
+    setForm(null)
   }
-
-  function handleEdit(prog) {
-    setEditingId(prog.id);
-    setForm({
-      title: prog.title || "",
-      category: prog.category || "Education",
-      location: prog.location || "Visakhapatnam",
-      raised: Number(prog.raised || 0),
-      goal: Number(prog.goal || 100000),
-      image: prog.image || "",
-      description: prog.description || "",
-    });
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  async function handleBoost(prog, addAmount = 5000) {
-    const nextRaised = Number(prog.raised || 0) + addAmount;
-    try {
-      await api.patch(`/programs/${prog.id}`, { raised: nextRaised });
-    } catch {
-      // Keep local update responsive if server endpoint is read-only/404
-    }
-    setPrograms((prev) =>
-      prev.map((p) =>
-        String(p.id) === String(prog.id) ? { ...p, raised: nextRaised } : p
-      )
-    );
-    setNotice({
-      type: "success",
-      text: `Added ${formatINR(addAmount)} to "${prog.title}".`,
-    });
-  }
-
-  async function handleDelete(id) {
-    try {
-      await api.delete(`/programs/${id}`);
-    } catch {
-      // Remove from local list if backend route is unavailable
-    }
-    setPrograms((prev) => prev.filter((p) => String(p.id) !== String(id)));
-    if (String(editingId) === String(id)) {
-      setEditingId(null);
-      setForm(EMPTY_FORM);
-    }
-    setNotice({ type: "success", text: "Program removed." });
-  }
-
-  const visiblePrograms = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return programs.filter((p) => {
-      if (categoryFilter !== "All" && p.category !== categoryFilter) return false;
-      if (!q) return true;
-      return `${p.title || ""} ${p.location || ""} ${p.category || ""}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [programs, search, categoryFilter]);
-
-  const totalRaised = programs.reduce((s, p) => s + Number(p.raised || 0), 0);
-  const totalGoal = programs.reduce((s, p) => s + Number(p.goal || 0), 0);
+  const remove = r => { if (confirm('Delete this record?')) setRows(rows.filter(x => x.id !== r.id)) }
+  const needsDonor = schema.fields.some(f => f.type === 'donor') && donors.length === 0
 
   return (
-    <section className="section container">
-      <div className="page-heading">
-        <span className="eyebrow">ADMIN CONSOLE</span>
-        <h1>Manage programs</h1>
-        <p>Create, edit, fund-boost, or delete HopeBridge initiatives.</p>
+    <div className="panel">
+      <div className="bar">
+        <input placeholder={`Search ${schema.label.toLowerCase()}`} value={q} onChange={e => setQ(e.target.value)} />
+        <button className="btn" disabled={needsDonor} onClick={() => setForm(blank())}>Add record</button>
       </div>
-
-      <div className="admin-stats">
-        <article className="stat-card">
-          <span className="stat-label">Total Programs</span>
-          <strong className="stat-value">{programs.length}</strong>
-        </article>
-        <article className="stat-card">
-          <span className="stat-label">Total Raised</span>
-          <strong className="stat-value">{formatINR(totalRaised)}</strong>
-        </article>
-        <article className="stat-card">
-          <span className="stat-label">Total Goal</span>
-          <strong className="stat-value">{formatINR(totalGoal)}</strong>
-        </article>
-        <article className="stat-card">
-          <span className="stat-label">Filtered View</span>
-          <strong className="stat-value">{visiblePrograms.length}</strong>
-        </article>
-      </div>
-
-      {notice && (
-        <div
-          className={`notice ${
-            notice.type === "error" ? "notice-error" : "notice-success"
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
-
-      <form className="admin-form" onSubmit={handleSubmit} style={{ marginBottom: "24px" }}>
-        <h2>{editingId ? "Edit Program" : "Add New Program"}</h2>
-        <div className="form-grid">
-          <label>
-            Title *
-            <input
-              type="text"
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              required
-            />
-          </label>
-          <label>
-            Category
-            <select
-              value={form.category}
-              onChange={(e) => setForm({ ...form, category: e.target.value })}
-            >
-              <option value="Education">Education</option>
-              <option value="Healthcare">Healthcare</option>
-              <option value="Environment">Environment</option>
-              <option value="Community">Community</option>
-            </select>
-          </label>
-          <label>
-            Location
-            <input
-              type="text"
-              value={form.location}
-              onChange={(e) => setForm({ ...form, location: e.target.value })}
-            />
-          </label>
-          <label>
-            Image URL
-            <input
-              type="url"
-              value={form.image}
-              onChange={(e) => setForm({ ...form, image: e.target.value })}
-              placeholder="https://..."
-            />
-          </label>
-          <label>
-            Raised (₹)
-            <input
-              type="number"
-              min="0"
-              value={form.raised}
-              onChange={(e) => setForm({ ...form, raised: e.target.value })}
-            />
-          </label>
-          <label>
-            Goal (₹)
-            <input
-              type="number"
-              min="1"
-              value={form.goal}
-              onChange={(e) => setForm({ ...form, goal: e.target.value })}
-            />
-          </label>
-        </div>
-
-        <label style={{ marginBottom: "16px" }}>
-          Description
-          <textarea
-            rows="3"
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-          />
-        </label>
-
-        <div className="form-actions">
-          <button type="submit" className="button" disabled={saving}>
-            {saving ? "Saving..." : editingId ? "Update Program" : "Create Program"}
-          </button>
-          {editingId && (
-            <button
-              type="button"
-              className="button button-outline"
-              onClick={() => {
-                setEditingId(null);
-                setForm(EMPTY_FORM);
-              }}
-            >
-              Cancel Edit
-            </button>
-          )}
-          <button
-            type="button"
-            className="button button-outline"
-            onClick={loadPrograms}
-          >
-            Refresh From API
-          </button>
-        </div>
-      </form>
-
-      <div className="admin-toolbar" style={{ marginBottom: "16px" }}>
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search programs..."
-        />
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-        >
-          <option value="All">All Categories</option>
-          <option value="Education">Education</option>
-          <option value="Healthcare">Healthcare</option>
-          <option value="Environment">Environment</option>
-          <option value="Community">Community</option>
-        </select>
-        <div />
-      </div>
-
-      {loading ? (
-        <p>Loading programs...</p>
-      ) : (
-        <div className="admin-list">
-          {visiblePrograms.map((prog) => (
-            <article key={prog.id} className="admin-row">
-              <div>
-                <span className="eyebrow">
-                  {prog.category} · {prog.location}
-                </span>
-                <strong>{prog.title}</strong>
-                <span>
-                  {formatINR(prog.raised)} / {formatINR(prog.goal)}
-                </span>
-              </div>
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="button button-small button-outline"
-                  onClick={() => handleBoost(prog, 5000)}
-                >
-                  +₹5,000
-                </button>
-                <button
-                  type="button"
-                  className="button button-small button-outline"
-                  onClick={() => handleEdit(prog)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="button button-small button-danger"
-                  onClick={() => handleDelete(prog.id)}
-                >
-                  Delete
-                </button>
-              </div>
-            </article>
+      {needsDonor && <p className="error">Add a donor first, then you can record donations.</p>}
+      {form && (
+        <form className="form" onSubmit={save}>
+          {schema.fields.map(f => (
+            <label key={f.k}>{f.l}
+              {f.options ? (
+                <select value={form[f.k]} onChange={e => setForm({ ...form, [f.k]: e.target.value })}>
+                  {f.options.map(o => <option key={o}>{o}</option>)}
+                </select>
+              ) : f.type === 'donor' ? (
+                <select value={form[f.k]} onChange={e => setForm({ ...form, [f.k]: e.target.value })}>
+                  {donors.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              ) : (
+                <input required type={f.type === 'money' ? 'number' : f.type || 'text'}
+                  min={f.type === 'money' ? 1 : undefined} value={form[f.k]}
+                  onChange={e => setForm({ ...form, [f.k]: e.target.value })} />
+              )}
+            </label>
           ))}
-        </div>
+          <div className="actions">
+            <button className="btn">Save record</button>
+            <button type="button" className="btn ghost" onClick={() => setForm(null)}>Cancel</button>
+          </div>
+        </form>
       )}
-    </section>
-  );
+      <div className="scroll">
+        <table>
+          <thead><tr>{schema.fields.map(f => <th key={f.k}>{f.l}</th>)}<th></th></tr></thead>
+          <tbody>
+            {shown.map(r => (
+              <tr key={r.id}>
+                {schema.fields.map(f => <td key={f.k}>{show(f, r)}</td>)}
+                <td className="row-actions">
+                  <button className="link" onClick={() => setForm({ ...r })}>Edit</button>
+                  <button className="link danger" onClick={() => remove(r)}>Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {shown.length === 0 && <p className="muted pad">Nothing here yet. Use Add record to create one.</p>}
+      </div>
+    </div>
+  )
+}
+
+export default function Admin({ onLogout, go }) {
+  const [tab, setTab] = useState('dashboard')
+  const [donors, setDonors] = useLocal('ngo_donors', SEED.donors)
+  const [volunteers, setVolunteers] = useLocal('ngo_volunteers', SEED.volunteers)
+  const [events, setEvents] = useLocal('ngo_events', SEED.events)
+  const [donations, setDonations] = useLocal('ngo_donations', SEED.donations)
+  const data = { donors, volunteers, events, donations }
+  const setters = { donors: setDonors, volunteers: setVolunteers, events: setEvents, donations: setDonations }
+  return (
+    <div className="admin">
+      <aside>
+        <h2>NGO Manager</h2>
+        <nav>
+          {['dashboard', ...Object.keys(SCHEMAS)].map(t => (
+            <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+              {t === 'dashboard' ? 'Dashboard' : SCHEMAS[t].label}
+            </button>
+          ))}
+        </nav>
+        <button className="link out" onClick={() => go('home')}>View website</button>
+        <button className="link out" onClick={onLogout}>Sign out</button>
+      </aside>
+      <main>
+        <h1>{tab === 'dashboard' ? 'Dashboard' : SCHEMAS[tab].label}</h1>
+        {tab === 'dashboard'
+          ? <Dashboard data={data} />
+          : <Manager key={tab} schema={SCHEMAS[tab]} rows={data[tab]} setRows={setters[tab]} donors={donors} />}
+      </main>
+    </div>
+  )
 }

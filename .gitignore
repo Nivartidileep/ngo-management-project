@@ -1,21 +1,2 @@
-# Dependencies
 node_modules
-.pnp
-.pnp.*
-
-# Build output
 dist
-dist-ssr
-*.local
-
-# Environment variables
-.env
-.env.*
-!.env.example
-
-# Editor & OS files
-.DS_Store
-*.code-workspace
-.vscode/*
-!.vscode/extensions.json
-!.vscode/tasks.json

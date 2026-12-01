@@ -1,14 +1,17 @@
-# HopeBridge NGO Management System
+# NGO-MANAGEMENT website (React + Vite)
 
-A responsive React + Vite + Redux Toolkit + React Router application for managing NGO community programs, volunteer events, donations, and admin workflows.
+Pages: Home, Programs, Events, Donations, Saved, Login (admin panel after login).
+Data is stored in the browser (localStorage). No backend or database needed.
 
-## Tech Stack
-- **Frontend:** React 18, Vite, React Router v6, Redux Toolkit, React Redux, Axios
-- **Styling:** Custom CSS with DM Sans & Playfair Display typography and forest-green (`#17633f`) theme
-- **Backend / Data:** Render API (`https://ngobackend-vy95.onrender.com`) or local `json-server` (`db.json`)
+## Run
+1. Install Node.js (v18 or newer)
+2. In this folder run `npm install`, then `npm run dev` (or double click `start.bat` on Windows)
+3. Open http://localhost:5173
 
-## Local Setup
+Admin login: **admin / admin123** (manage donors, volunteers, events, donations)
 
-1. Install dependencies:
-   ```bash
-   npm install
+## Hero photo
+Put your photo at `public/hero.jpg`. Without it a dark green background is shown.
+
+## Deploy
+`npm run build` creates the `dist` folder. Upload the project to GitHub and import it in Vercel (Framework: Vite).
